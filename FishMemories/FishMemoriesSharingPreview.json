@@ -1,8 +1,8 @@
 {
-  "Author": "Fish Memories",
-  "Name": "Fish Memories Sharing Preview",
+  "Author": "JammerFf",
+  "Name": "Fishies",
   "InternalName": "FishMemoriesSharingPreview",
-  "AssemblyVersion": "1.1.4.0",
+  "AssemblyVersion": "1.1.5.0",
   "Description": "Physical plaque export to Stagehand. Open with /fishies. Upload is handled separately by PlayerSync.",
   "Punchline": "An aquarium plaque for the fish your friends gave you.",
   "ApplicableVersion": "any",

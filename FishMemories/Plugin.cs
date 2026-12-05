@@ -34,7 +34,7 @@ public sealed class Plugin : IDalamudPlugin
             path => new AquariumPlacement(path, Gui, Objects, Client, Conditions, Log));
         windows.AddWindow(plaque);
         ownsCommand = Commands.AddHandler(Command, new CommandInfo((_, _) => Open())
-            { HelpMessage = "Open Fish Memories and manage your aquarium plaques." });
+            { HelpMessage = "Open Fishies and manage your aquarium plaques." });
         if (!ownsCommand)
             Log.Warning($"{Command} is already in use. Open this plugin from the Dalamud plugin list instead.");
         Interface.UiBuilder.Draw += Draw;
@@ -115,7 +115,7 @@ internal sealed class PlaqueWindow : Window
             : value;
 
     public PlaqueWindow(AquariumCatalog catalog, IPluginLog log, Func<string, AquariumPlacement> createPlacement)
-        : base("Fish Memories Sharing Preview###FishMemoriesSharingPreviewPlaque")
+        : base("Fishies###FishMemoriesSharingPreviewPlaque")
     {
         this.catalog = catalog;
         this.log = log;
