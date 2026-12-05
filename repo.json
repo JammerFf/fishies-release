@@ -1,0 +1,21 @@
+[
+  {
+    "Author": "JammerFf",
+    "Name": "Fishies",
+    "InternalName": "FishMemoriesSharingPreview",
+    "AssemblyVersion": "1.1.5.0",
+    "Description": "Physical plaque export to Stagehand. Open with /fishies. Upload is handled separately by PlayerSync.",
+    "Punchline": "An aquarium plaque for the fish your friends gave you.",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "Tags": [
+      "housing",
+      "aquarium"
+    ],
+    "RepoUrl": "https://github.com/JammerFf/fishies-release",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/JammerFf/fishies-release/main/dist/Fishies-1.1.5.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/JammerFf/fishies-release/main/dist/Fishies-1.1.5.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/JammerFf/fishies-release/main/dist/Fishies-1.1.5.zip",
+    "LastUpdate": "1796501464"
+  }
+]
