@@ -4,6 +4,8 @@ Fishies is a plugin that lets you create custom text plaque's for your aquariums
 
 ## Install Fishies
 
+**reguires Stagehand** u can get the repo for it here > https://stagehandxiv.com/
+
 1. In Dalamud, open **Settings → Experimental → Custom Plugin Repositories**.
 2. Add `https://raw.githubusercontent.com/JammerFf/fishies-release/main/repo.json`, click **+**, then save.
 3. Open `/xlplugins`, search **Fishies**, and click **Install**.
