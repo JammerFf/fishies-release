@@ -8,8 +8,6 @@ Fishies is a plugin that lets you create custom text plaque's for your aquariums
 2. Add `https://raw.githubusercontent.com/JammerFf/fishies-release/main/repo.json`, click **+**, then save.
 3. Open `/xlplugins`, search **Fishies**, and click **Install**.
 
-If you added the temporary localhost test feed, remove that entry before adding the public one.
-
 ## Use Fishies
 
 Make and share a fish plaque
