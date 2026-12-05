@@ -1,0 +1,16 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.pdb
+*.dll
+*.zip
+*.log
+*.tmp
+.env*
+**/aquariums.json
+**/fish-memories.json
+**/left-aquarium.json
+**/tank-*.json
+**/Fishies Plaque -*.json

@@ -1,0 +1,14 @@
+{
+  "Author": "Fish Memories",
+  "Name": "Fish Memories Sharing Preview",
+  "InternalName": "FishMemoriesSharingPreview",
+  "AssemblyVersion": "1.1.4.0",
+  "Description": "Physical plaque export to Stagehand. Open with /fishies. Upload is handled separately by PlayerSync.",
+  "Punchline": "An aquarium plaque for the fish your friends gave you.",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 15,
+  "Tags": [
+    "housing",
+    "aquarium"
+  ]
+}
