@@ -100,7 +100,7 @@ try
         "export uses the configured Stagehand stage folder");
     var physicalAnchor = mounted with { Mount = new PlaqueMount(9,8,7,-1,0) };
     var testName = PhysicalPlaque.Export(folder, physicalAnchor, "Demo aquarium", physicalNames);
-    var testAgain = PhysicalPlaque.Export(folder, physicalAnchor, "Demo aquarium", ["Changed"]);
+    var testAgain = PhysicalPlaque.Export(folder, physicalAnchor, "", ["Changed"]);
     Check(testName != testAgain && File.Exists(Path.Combine(folder,testAgain+".json")) &&
         !Directory.EnumerateFiles(folder,"*.tmp").Any(), "each export is atomic and never replaces an existing stage");
     using var stageFile = File.OpenRead(Path.Combine(folder,testName+".json"));
@@ -134,6 +134,25 @@ try
     Check(titlePixels > 500 && sampleBackground < 80 &&
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(texBytes.AsSpan(64)) == texBytes.Length-4,
         "real text is rasterized into the valid full-mip artwork");
+    using var noTitleFile = File.OpenRead(Path.Combine(folder,testAgain+".json"));
+    Check(Stagehand.Definitions.StageDefinition.TryParseJSONStream(noTitleFile, out var noTitleStage),
+        "Stagehand accepts a plaque without an aquarium heading");
+    var noTitleObject = (Stagehand.Definitions.Objects.BgObjectDefinition)noTitleStage!.Objects["plaque"];
+    var noTitleArtwork = (Stagehand.Definitions.ModResources.EmbeddedModResourceDefinition)
+        noTitleStage.EmbeddedModpacks[noTitleObject.ModpackId].ModdedResources[PhysicalPlaque.Paint];
+    var noTitleBytes = Stagehand.Definitions.ModResources.EmbeddedModResourceDefinition.DecompressDataBytes(
+        noTitleArtwork.CompressedDataBytes, noTitleArtwork.CompressionScheme);
+    var noTitlePixels = noTitleBytes.AsSpan(texStart,texSide*texSide*4);
+    var hiddenHeadingPixels = 0;
+    var centeredFishPixels = 0;
+    for (var y=55;y<149;y++)
+    for (var x=44;x<468;x++)
+        if (noTitlePixels[(y*texSide+x)*4+2] > 170) hiddenHeadingPixels++;
+    for (var y=220;y<292;y++)
+    for (var x=44;x<468;x++)
+        if (noTitlePixels[(y*texSide+x)*4+2] > 170) centeredFishPixels++;
+    Check(hiddenHeadingPixels == 0 && centeredFishPixels > 500,
+        "hiding the title removes the heading and divider and centers the fish nickname");
     var buildSource = File.ReadAllText(Path.Combine(folder,testName+".json"));
     Check(!buildSource.Contains("Pebblefin") && !buildSource.Contains("House") && !buildSource.Contains("Giver") &&
         !buildSource.Contains("SourceDiskPath") && buildSource.Length < 100_000,
@@ -197,6 +216,9 @@ try
     var oldFish = File.ReadAllText(file);
     var oldAnchor = File.ReadAllText(anchorFile);
     Check(catalog.Load().SequenceEqual([AquariumCatalog.First]), "old setup opens as Left aquarium without migration");
+    File.WriteAllText(Path.Combine(folder,"aquariums.json"),
+        JsonSerializer.Serialize(new[] { new { Id = Guid.Empty, Name = "Existing tank" } }));
+    Check(!catalog.Load()[0].HideNameOnPlaque, "older aquarium lists show the plaque title by default");
     var additional = Enumerable.Range(2, 64).Select(n => new AquariumInfo(Guid.NewGuid(), $"Aquarium {n}")).ToArray();
     catalog.Save([AquariumCatalog.First, .. additional]);
     Check(new AquariumCatalog(folder).Load().Skip(1).SequenceEqual(additional), "64 additional tanks reload in order");
@@ -209,9 +231,14 @@ try
         !File.Exists(catalog.AnchorPath(otherTank.Id)), "new tanks have separate fish lists and positions");
     Check(File.ReadAllText(file) == oldFish && File.ReadAllText(anchorFile) == oldAnchor, "original fish and anchor are preserved byte-for-byte");
     var names = catalog.Load();
-    names[1] = testTank with { Name = "Renamed aquarium" };
+    names[1] = testTank with { HideNameOnPlaque = true };
     catalog.Save(names);
-    Check(catalog.Load()[1].Name == "Renamed aquarium" &&
+    names = catalog.Load();
+    Check(names[1].HideNameOnPlaque && !names[2].HideNameOnPlaque && names[1].Name == testTank.Name,
+        "plaque title visibility persists per tank without changing the saved name");
+    names[1] = names[1] with { Name = "Renamed aquarium" };
+    catalog.Save(names);
+    Check(catalog.Load()[1] is { Name: "Renamed aquarium", HideNameOnPlaque: true } &&
         new PlaqueStore(catalog.FishPath(testTank.Id)).Load().SequenceEqual([second]) &&
         File.Exists(catalog.AnchorPath(testTank.Id)), "renaming preserves the fish and position");
     File.WriteAllText(path, "{broken");

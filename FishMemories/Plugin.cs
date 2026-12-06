@@ -62,11 +62,14 @@ public sealed class Plugin : IDalamudPlugin
 
 internal sealed class PlaqueWindow : Window
 {
+    private const string StagehandRepo = "https://github.com/universalconquistador/Stagehand/releases/latest/download/repo.json";
+    private double repoCopiedUntil;
     private readonly AquariumCatalog catalog;
     private readonly IPluginLog log;
     private readonly Func<string, AquariumPlacement> createPlacement;
     private readonly List<Tank> tanks = [];
     private string physicalStatus = "";
+    private bool stagehandUnavailable;
     private int plaqueTabFrame = -1;
     private int selected;
     private bool canEditCatalog = true;
@@ -147,7 +150,8 @@ internal sealed class PlaqueWindow : Window
         }
         if (!tank.Placement.IsPlacing) return;
         var room = AquariumPlacement.CurrentRoom(objects, client, condition);
-        tank.Placement.DrawOverlay(tank.Info.Name, tank.OverlayLines, room, objects.LocalPlayer?.Position);
+        tank.Placement.DrawOverlay(tank.Info.HideNameOnPlaque ? null : tank.Info.Name,
+            tank.OverlayLines, room, objects.LocalPlayer?.Position);
     }
 
     public override void Draw()
@@ -219,9 +223,53 @@ internal sealed class PlaqueWindow : Window
                 }
                 ImGui.EndTabItem();
             }
+            if (ImGui.BeginTabItem("Dependencies"))
+            {
+                DrawDependencies();
+                ImGui.EndTabItem();
+            }
             ImGui.EndTabBar();
         }
         ImGui.PopID();
+    }
+
+    private void DrawDependencies()
+    {
+        var stagehand = Plugin.Interface.InstalledPlugins.FirstOrDefault(plugin =>
+            string.Equals(plugin.InternalName, "Stagehand", StringComparison.OrdinalIgnoreCase));
+
+        ImGui.TextUnformatted("Stagehand");
+        ImGui.TextWrapped("Required for exported plaques. You can save fish memories without it.");
+
+        if (stagehand is { IsLoaded: true })
+        {
+            ImGui.TextUnformatted("Installed and loaded");
+            return;
+        }
+
+        if (stagehand is null)
+        {
+            ImGui.TextUnformatted("Not installed");
+            if (ImGui.Button("Copy repo"))
+            {
+                ImGui.SetClipboardText(StagehandRepo);
+                repoCopiedUntil = ImGui.GetTime() + 3;
+            }
+            if (ImGui.GetTime() < repoCopiedUntil)
+            {
+                ImGui.SameLine();
+                ImGui.TextUnformatted("Copied!");
+            }
+            ImGui.TextWrapped("Paste the URL in /xlsettings > Experimental > Custom Plugin Repositories. Click + and save, then open the installer.");
+        }
+        else
+        {
+            ImGui.TextUnformatted("Installed but not loaded");
+            ImGui.TextWrapped("Enable or update Stagehand in the Dalamud plugin installer.");
+        }
+
+        if (ImGui.Button("Open installer"))
+            Plugin.Interface.OpenPluginInstallerTo(searchText: "Stagehand");
     }
 
     private void DrawFish(Tank tank)
@@ -264,20 +312,39 @@ internal sealed class PlaqueWindow : Window
             if (ImGui.Selectable("Ornate", tank.Frame == PlaqueFrame.Ornate)) tank.Frame = PlaqueFrame.Ornate;
             ImGui.EndCombo();
         }
+        var showName = !tank.Info.HideNameOnPlaque;
+        ImGui.BeginDisabled(!canEditCatalog);
+        if (ImGui.Checkbox("Show aquarium name on plaque", ref showName))
+        {
+            var updated = tank.Info with { HideNameOnPlaque = !showName };
+            var next = tanks.Select(t => t == tank ? updated : t.Info).ToList();
+            try
+            {
+                catalog.Save(next);
+                tank.Info = updated;
+                physicalStatus = "";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                physicalStatus = "Could not save the plaque setting.";
+                log.Error(ex, "Could not save the plaque setting.");
+            }
+        }
+        ImGui.EndDisabled();
         var saved = tank.Placement.SavedAnchor;
-        var title = PhysicalPlaque.Clean(tank.Info.Name);
+        var title = tank.Info.HideNameOnPlaque ? "" : PhysicalPlaque.Clean(tank.Info.Name);
         var names = PhysicalPlaque.Names(tank.Entries.Select(e => e.Nickname));
         var room = AquariumPlacement.CurrentRoom(Plugin.Objects, Plugin.Client, Plugin.Conditions);
         if (saved?.Mount is null)
             ImGui.TextWrapped("Mount on surface and save the plaque position first.");
         else if (room != new AquariumPlacement.RoomKey(saved.Territory, saved.House, saved.Room))
             ImGui.TextWrapped("Enter this aquarium's original room before exporting.");
-        else if (names.Length == 0 || title.Length == 0)
-            ImGui.TextWrapped("Save an aquarium name and at least one fish nickname first.");
+        else if (names.Length == 0)
+            ImGui.TextWrapped("Save at least one fish nickname first.");
         else
         {
             ImGui.TextUnformatted("On the physical plaque:");
-            ImGui.TextUnformatted(title);
+            if (title.Length > 0) ImGui.TextUnformatted(title);
             foreach (var name in names) ImGui.TextUnformatted("  " + name);
             ImGui.TextWrapped("Gift-giver and memory fields stay on this PC.");
             if (ImGui.Button("Export to Stagehand (local only)"))
@@ -296,7 +363,7 @@ internal sealed class PlaqueWindow : Window
                         inlay = WoodenInlay.CanvasOnly(model);
                     }
                     var stage = PhysicalPlaque.Export(stageFolder, saved, title, names, tank.Frame, inlay);
-                    physicalStatus = $"Saved {stage}. Open it in /stagehand and Show to check it. To share, upload it in /psync to your chosen audience using the current room. Nothing was uploaded.";
+                    physicalStatus = $"Saved {stage}";
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
                     JsonException or InvalidOperationException or ArgumentException)
@@ -306,6 +373,10 @@ internal sealed class PlaqueWindow : Window
                 }
             }
         }
+        if (ImGui.Button("Open Stagehand"))
+            stagehandUnavailable = !Plugin.Commands.ProcessCommand("/stagehand");
+        if (stagehandUnavailable)
+            ImGui.TextWrapped("Stagehand isn't available. Make sure it's installed and enabled in Dalamud.");
         if (physicalStatus.Length != 0) ImGui.TextWrapped(physicalStatus);
     }
 
@@ -327,7 +398,7 @@ internal sealed class PlaqueWindow : Window
 
         var next = tanks.Select(t => t.Info).ToList();
         var adding = editorMode == 1;
-        var info = new AquariumInfo(adding ? Guid.NewGuid() : tanks[selected].Info.Id, name);
+        var info = adding ? new AquariumInfo(Guid.NewGuid(), name) : tanks[selected].Info with { Name = name };
         if (adding) next.Add(info); else next[selected] = info;
         try { catalog.Save(next); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -115,7 +115,7 @@ internal sealed class AquariumPlacement
             {
                 if (ImGui.Button(anchor?.Mount is null ? "Mount on surface" : "Move mounted plaque"))
                     StartPlacement();
-                ImGui.TextWrapped("Resize or fine-tune the exported plaque in Stagehand.");
+                ImGui.TextWrapped("Resize and reposition the exported plaque in Stagehand. This is just a preview for initial placement");
             }
         }
         if (status.Length > 0) ImGui.TextWrapped(status);
@@ -140,7 +140,7 @@ internal sealed class AquariumPlacement
         draft = null;
     }
 
-    public void DrawOverlay(string aquariumName, string[] preview, RoomKey? room, Vector3? playerPosition)
+    public void DrawOverlay(string? aquariumName, string[] preview, RoomKey? room, Vector3? playerPosition)
     {
         if (placementRoom is null) return;
         if (placementRoom != room)
@@ -173,10 +173,10 @@ internal sealed class AquariumPlacement
         else hoverSince = 0;
 
         if (draft is { Mount: { } mountedDraft } previewAnchor)
-            DrawMounted(PhysicalPlaque.FitExportHeight(mountedDraft), viewport.Pos, [aquariumName + " (placement guide)", .. preview], previewAnchor.BrightnessPercent);
+            DrawMounted(PhysicalPlaque.FitExportHeight(mountedDraft), viewport.Pos, aquariumName is null ? preview : [aquariumName + " (placement guide)", .. preview], previewAnchor.BrightnessPercent);
         else if (hovered is { Mount: { } mountedHover } hoverAnchor)
         {
-            DrawMounted(PhysicalPlaque.FitExportHeight(mountedHover), viewport.Pos, [aquariumName, .. preview], hoverAnchor.BrightnessPercent);
+            DrawMounted(PhysicalPlaque.FitExportHeight(mountedHover), viewport.Pos, aquariumName is null ? preview : [aquariumName, .. preview], hoverAnchor.BrightnessPercent);
             Label(mountedHover.Center() + Vector3.UnitY * (PhysicalPlaque.FitExportHeight(mountedHover).Height * .65f), viewport.Pos, ["Ready: use preview"]);
         }
         else if (!onUi && gui.ScreenToWorld(cursor - viewport.Pos, out var hit, 30f) &&
@@ -293,7 +293,7 @@ internal sealed class AquariumPlacement
             File.WriteAllText(temp, JsonSerializer.Serialize(next, new JsonSerializerOptions { WriteIndented = true }));
             File.Move(temp, path, overwrite: true);
             anchor = next;
-            status = "Plaque position saved on this PC.";
+            status = "";
             Cancel();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

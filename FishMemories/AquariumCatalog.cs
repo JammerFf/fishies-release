@@ -2,7 +2,10 @@ using System.Text.Json;
 
 namespace FishMemories;
 
-internal sealed record AquariumInfo(Guid Id, string Name);
+internal sealed record AquariumInfo(Guid Id, string Name)
+{
+    public bool HideNameOnPlaque { get; init; }
+}
 
 internal sealed class AquariumCatalog(string folder)
 {

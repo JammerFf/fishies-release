@@ -195,12 +195,22 @@ internal static class PhysicalPlaque
             Fill(dc, new(22,22,Side-22,Side-22), gold);
             Fill(dc, new(28,28,Side-28,Side-28), bg);
             SetBkMode(dc, 1);
-            Text(dc, Clean(title), new(44,55,468,133), 48, gold);
-            Fill(dc, new(92,144,420,148), gold);
+            var heading = Clean(title);
+            var top = 159;
             var height = 265 / names.Length;
+            if (heading.Length > 0)
+            {
+                Text(dc, heading, new(44,55,468,133), 48, gold);
+                Fill(dc, new(92,144,420,148), gold);
+            }
+            else
+            {
+                height = Math.Min(96, 392 / names.Length);
+                top = (Side - height * names.Length) / 2;
+            }
             for (var i = 0; i < names.Length; i++)
             {
-                var y = 159 + i * height;
+                var y = top + i * height;
                 Text(dc, names[i], new(43,y,469,y+height), Math.Min(75,height-6), ivory);
             }
             GdiFlush();
