@@ -70,6 +70,7 @@ internal sealed class PlaqueWindow : Window
     private readonly List<Tank> tanks = [];
     private string physicalStatus = "";
     private bool stagehandUnavailable;
+    private bool useFishiesPlacement;
     private int plaqueTabFrame = -1;
     private int selected;
     private bool canEditCatalog = true;
@@ -83,7 +84,7 @@ internal sealed class PlaqueWindow : Window
         public readonly PlaqueStore Store;
         public List<FishMemory> Entries = [];
         public string[] OverlayLines = ["No fish memories yet"];
-        public PlaqueFrame Frame = PlaqueFrame.Wooden;
+
         public Guid? Editing;
         public bool CanSave = true;
         public string Nickname = "", Giver = "", Memory = "", Status = "";
@@ -306,30 +307,18 @@ internal sealed class PlaqueWindow : Window
 
     private void DrawPhysicalPlaque(Tank tank)
     {
-        if (ImGui.BeginCombo("Frame", tank.Frame == PlaqueFrame.Wooden ? "Wooden inlay" : "Ornate"))
+        ImGui.BeginDisabled(!canEditCatalog);
+        if (ImGui.BeginCombo("Frame", tank.Info.Frame == PlaqueFrame.Wooden ? "Wooden inlay" : "Ornate"))
         {
-            if (ImGui.Selectable("Wooden inlay", tank.Frame == PlaqueFrame.Wooden)) tank.Frame = PlaqueFrame.Wooden;
-            if (ImGui.Selectable("Ornate", tank.Frame == PlaqueFrame.Ornate)) tank.Frame = PlaqueFrame.Ornate;
+            if (ImGui.Selectable("Wooden inlay", tank.Info.Frame == PlaqueFrame.Wooden))
+                SavePlaqueSettings(tank, tank.Info with { Frame = PlaqueFrame.Wooden });
+            if (ImGui.Selectable("Ornate", tank.Info.Frame == PlaqueFrame.Ornate))
+                SavePlaqueSettings(tank, tank.Info with { Frame = PlaqueFrame.Ornate });
             ImGui.EndCombo();
         }
         var showName = !tank.Info.HideNameOnPlaque;
-        ImGui.BeginDisabled(!canEditCatalog);
         if (ImGui.Checkbox("Show aquarium name on plaque", ref showName))
-        {
-            var updated = tank.Info with { HideNameOnPlaque = !showName };
-            var next = tanks.Select(t => t == tank ? updated : t.Info).ToList();
-            try
-            {
-                catalog.Save(next);
-                tank.Info = updated;
-                physicalStatus = "";
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                physicalStatus = "Could not save the plaque setting.";
-                log.Error(ex, "Could not save the plaque setting.");
-            }
-        }
+            SavePlaqueSettings(tank, tank.Info with { HideNameOnPlaque = !showName });
         ImGui.EndDisabled();
         var saved = tank.Placement.SavedAnchor;
         var title = tank.Info.HideNameOnPlaque ? "" : PhysicalPlaque.Clean(tank.Info.Name);
@@ -346,32 +335,27 @@ internal sealed class PlaqueWindow : Window
             ImGui.TextUnformatted("On the physical plaque:");
             if (title.Length > 0) ImGui.TextUnformatted(title);
             foreach (var name in names) ImGui.TextUnformatted("  " + name);
-            ImGui.TextWrapped("Gift-giver and memory fields stay on this PC.");
-            if (ImGui.Button("Export to Stagehand (local only)"))
-            {
-                try
-                {
-                    var configDirectory = Path.TrimEndingDirectorySeparator(Plugin.Interface.GetPluginConfigDirectory());
-                    var configParent = Path.GetDirectoryName(configDirectory)
-                        ?? throw new IOException("Could not locate Stagehand settings.");
-                    var stageFolder = PhysicalPlaque.GetStageFolder(Path.Combine(configParent, "Stagehand.json"));
-                    byte[]? inlay = null;
-                    if (tank.Frame == PlaqueFrame.Wooden)
-                    {
-                        var model = Plugin.GameData.GetFile<Lumina.Data.Files.MdlFile>(PhysicalPlaque.Model)
-                            ?? throw new InvalidDataException("The installed game model was not found.");
-                        inlay = WoodenInlay.CanvasOnly(model);
-                    }
-                    var stage = PhysicalPlaque.Export(stageFolder, saved, title, names, tank.Frame, inlay);
-                    physicalStatus = $"Saved {stage}";
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
-                    JsonException or InvalidOperationException or ArgumentException)
-                {
-                    physicalStatus = "Could not export. Make sure Stagehand has an existing stage folder and the plaque has valid saved placement.";
-                    log.Warning("Physical plaque export failed ({Type}).", ex.GetType().Name);
-                }
-            }
+        }
+        ImGui.Separator();
+        var roomTanks = room is { } location
+            ? tanks.Where(t => t.Placement.SavedAnchor is { Mount: not null } anchor && anchor.IsValid() &&
+                anchor.MatchesRoom(location.Territory, location.House, location.Room)).ToArray()
+            : [];
+        var ready = roomTanks.Where(t => t.Entries.Any(e => PhysicalPlaque.Clean(e.Nickname).Length > 0)).ToArray();
+        if (room is not { } currentRoom)
+            ImGui.TextWrapped("Enter the room with your aquariums to export its plaques.");
+        else if (ready.Length == 0)
+            ImGui.TextWrapped("Save a mounted plaque with at least one fish nickname in this room.");
+        else
+        {
+            ImGui.TextWrapped($"Export {ready.Length} {(ready.Length == 1 ? "plaque" : "plaques")} from this room into one Stagehand stage. Gift-givers and memories stay on this PC.");
+            if (roomTanks.Any(t => !t.CanSave) || !canEditCatalog)
+                ImGui.TextWrapped("A fish list or the aquarium catalog could not be read. The stage was not updated.");
+            ImGui.BeginDisabled(roomTanks.Any(t => !t.CanSave) || !canEditCatalog);
+            ImGui.Checkbox("Use saved Fishies placements instead of Stagehand edits", ref useFishiesPlacement);
+            if (ImGui.Button("Export room to Stagehand (local only)"))
+                ExportRoom(currentRoom, ready);
+            ImGui.EndDisabled();
         }
         if (ImGui.Button("Open Stagehand"))
             stagehandUnavailable = !Plugin.Commands.ProcessCommand("/stagehand");
@@ -380,6 +364,57 @@ internal sealed class PlaqueWindow : Window
         if (physicalStatus.Length != 0) ImGui.TextWrapped(physicalStatus);
     }
 
+
+    private void SavePlaqueSettings(Tank tank, AquariumInfo updated)
+    {
+        if (tank.Info == updated) return;
+        try
+        {
+            catalog.Save(tanks.Select(t => t == tank ? updated : t.Info).ToList());
+            tank.Info = updated;
+            physicalStatus = "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            physicalStatus = "Could not save the plaque setting.";
+            log.Error(ex, "Could not save the plaque setting.");
+        }
+    }
+
+    private void ExportRoom(AquariumPlacement.RoomKey room, Tank[] ready)
+    {
+        try
+        {
+            var configDirectory = Path.TrimEndingDirectorySeparator(Plugin.Interface.GetPluginConfigDirectory());
+            var configParent = Path.GetDirectoryName(configDirectory)
+                ?? throw new IOException("Could not locate Stagehand settings.");
+            var stageFolder = PhysicalPlaque.GetStageFolder(Path.Combine(configParent, "Stagehand.json"));
+            var plaques = ready.Select(t => new PhysicalPlaque.RoomPlaque(t.Info.Id, t.Placement.SavedAnchor!,
+                t.Info.HideNameOnPlaque ? "" : PhysicalPlaque.Clean(t.Info.Name),
+                PhysicalPlaque.Names(t.Entries.Select(e => e.Nickname)), t.Info.Frame)).ToArray();
+            byte[]? inlay = null;
+            if (plaques.Any(p => p.Frame == PlaqueFrame.Wooden))
+            {
+                var model = Plugin.GameData.GetFile<Lumina.Data.Files.MdlFile>(PhysicalPlaque.Model)
+                    ?? throw new InvalidDataException("The installed game model was not found.");
+                inlay = WoodenInlay.CanvasOnly(model);
+            }
+            var stageId = catalog.GetOrCreateRoomStageId(room.Territory, room.House, room.Room);
+            var stage = PhysicalPlaque.ExportRoom(stageFolder, stageId, plaques, inlay, useFishiesPlacement);
+            physicalStatus = $"Saved {stage}";
+            useFishiesPlacement = false;
+        }
+        catch (InvalidDataException ex)
+        {
+            physicalStatus = ex.Message;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            JsonException or InvalidOperationException or ArgumentException)
+        {
+            physicalStatus = "Could not export. Check your saved placements and Stagehand's stage folder.";
+            log.Warning("Room plaque export failed ({Type}).", ex.GetType().Name);
+        }
+    }
 
     private void SaveAquarium()
     {

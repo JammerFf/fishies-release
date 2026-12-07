@@ -11,6 +11,9 @@ internal sealed record AquariumAnchor(uint Territory, ulong House, short Room, f
     internal const float ViewDistance = 5f;
     public Vector3 Position() => new(X, Y, Z);
 
+    public bool MatchesRoom(uint territory, ulong house, short room) =>
+        Territory == territory && House == house && Room == room;
+
     public bool IsValid() => Territory != 0 && House != 0 && Room is > 0 and < 1023 &&
         BrightnessPercent is >= MinBrightness and <= DefaultBrightness && float.IsFinite(X) && float.IsFinite(Y) && float.IsFinite(Z) && (Mount is null || Mount.IsValid());
 

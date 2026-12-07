@@ -3,6 +3,9 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Security.Cryptography;
+using System.Globalization;
 
 namespace FishMemories;
 
@@ -50,9 +53,14 @@ internal static class PhysicalPlaque
     internal static string Export(string folder, AquariumAnchor anchor, string title, string[] names, PlaqueFrame frame = PlaqueFrame.Ornate, byte[]? canvasModel = null)
     {
         var stageName = $"Fishies Plaque - {Guid.NewGuid():N}"[..29];
-        var bytes = Build(stageName, anchor, title, names, frame, canvasModel);
-        var destination = Path.Combine(folder, stageName + ".json");
-        var temp = Path.Combine(folder, stageName + ".tmp");
+        WriteStage(Path.Combine(folder, stageName + ".json"),
+            Build(stageName, anchor, title, names, frame, canvasModel), overwrite: false);
+        return stageName;
+    }
+
+    private static void WriteStage(string destination, byte[] bytes, bool overwrite)
+    {
+        var temp = destination + $".{Guid.NewGuid():N}.tmp";
         try
         {
             using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -60,16 +68,117 @@ internal static class PhysicalPlaque
                 stream.Write(bytes);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(temp, destination, overwrite: false);
+            File.Move(temp, destination, overwrite);
         }
         finally
         {
             if (File.Exists(temp)) File.Delete(temp);
         }
+    }
+
+    internal sealed record RoomPlaque(Guid Id, AquariumAnchor Anchor, string Title, string[] Names, PlaqueFrame Frame);
+
+    internal static string ExportRoom(string folder, Guid stageId, IReadOnlyList<RoomPlaque> plaques,
+        byte[]? canvasModel, bool useFishiesPlacement)
+    {
+        if (stageId == Guid.Empty || plaques.Count == 0)
+            throw new ArgumentException("Save at least one named, mounted plaque in this room.");
+        var first = plaques[0].Anchor;
+        if (plaques.Any(p => !p.Anchor.MatchesRoom(first.Territory, first.House, first.Room)) ||
+            plaques.Select(p => p.Id).Distinct().Count() != plaques.Count)
+            throw new ArgumentException("Plaques must be distinct and belong to the same room.");
+
+        var stageName = $"Fishies Room - {stageId:N}";
+        var destination = Path.Combine(folder, stageName + ".json");
+        JsonObject? oldObjects = null;
+        var version = 1;
+        if (File.Exists(destination))
+        {
+            using var previous = File.OpenRead(destination);
+            var prior = JsonNode.Parse(previous) as JsonObject;
+            if (prior?["FormatVersion"]?.ToString() != "2" || prior["Info"] is not JsonObject info ||
+                info["Name"]?.ToString() != stageName ||
+                info["IntendedTerritoryType"]?.ToString() != first.Territory.ToString(CultureInfo.InvariantCulture) ||
+                prior["Objects"] is not JsonObject existing ||
+                prior["EmbeddedModpacks"] is not JsonObject existingPacks ||
+                existing.Any(p => !IsManagedKey(p.Key, "plaque-") || !HasManagedShape(p.Value)) ||
+                existingPacks.Any(p => !IsManagedKey(p.Key, "fishies-art-")))
+                throw new InvalidDataException("This stage has been renamed or has extra objects. Fishies left it untouched.");
+            if (!int.TryParse(info["VersionString"]?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var savedVersion) ||
+                savedVersion < 1 || savedVersion == int.MaxValue)
+                throw new InvalidDataException("This stage has a custom version. Fishies left it untouched.");
+            version = savedVersion + 1;
+            oldObjects = existing;
+        }
+
+        var objects = new Dictionary<string, object>();
+        var artwork = new Dictionary<string, object>();
+        foreach (var plaque in plaques)
+        {
+            var id = ExportKey($"{stageId:N}/{plaque.Id:N}");
+            var objectId = "plaque-" + id;
+            var packId = "fishies-art-" + id;
+            var (model, pack) = BuildParts(plaque.Anchor, plaque.Title, plaque.Names, plaque.Frame, canvasModel, packId);
+            var node = JsonSerializer.SerializeToNode(model)!.AsObject();
+            if (!useFishiesPlacement && oldObjects?[objectId] is JsonObject previous)
+                PreservePlacement(node, previous);
+            objects.Add(objectId, node);
+            artwork.Add(packId, pack);
+        }
+        WriteStage(destination, SerializeStage(stageName, first.Territory, version, objects, artwork),
+            overwrite: oldObjects is not null);
         return stageName;
     }
 
+    private static bool HasManagedShape(JsonNode? node)
+    {
+        if (node is not JsonObject obj) return false;
+        return obj["Type"]?.ToString() switch
+        {
+            "BgObject" => obj["ModelGamePath"]?.ToString() == Model && obj["Objects"] is null,
+            "Group" => obj["Objects"] is JsonObject children && children.Count == 2 &&
+                children["frame"] is JsonObject frame && frame["Type"]?.ToString() == "BgObject" &&
+                frame["ModelGamePath"]?.ToString() == WoodenInlay.FrameModel && frame["Objects"] is null &&
+                children["inlay"] is JsonObject inlay && inlay["Type"]?.ToString() == "BgObject" &&
+                inlay["ModelGamePath"]?.ToString() == Model && inlay["Objects"] is null,
+            _ => false
+        };
+    }
+
+    private static bool IsManagedKey(string key, string prefix) =>
+        key.StartsWith(prefix, StringComparison.Ordinal) && key.Length == prefix.Length + 32 &&
+        key.AsSpan(prefix.Length).IndexOfAnyExcept("0123456789ABCDEF") < 0;
+
+    private static string ExportKey(string value) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)).AsSpan(0, 16));
+
+    private static void PreservePlacement(JsonObject next, JsonObject previous)
+    {
+        if (next["Type"]?.ToString() != previous["Type"]?.ToString() ||
+            next["ModelGamePath"]?.ToString() != previous["ModelGamePath"]?.ToString())
+            return;
+        foreach (var name in new[] { "Position", "RotationPitchYawRollDegrees", "Scale" })
+        {
+            if (previous[name] is JsonObject v &&
+                new[] { "X", "Y", "Z" }.All(axis => v[axis] is JsonValue n &&
+                    n.TryGetValue<float>(out var value) && float.IsFinite(value)))
+                next[name] = v.DeepClone();
+        }
+        if (next["Objects"] is JsonObject children && previous["Objects"] is JsonObject oldChildren)
+            foreach (var (key, child) in children)
+                if (child is JsonObject currentChild && oldChildren[key] is JsonObject oldChild)
+                    PreservePlacement(currentChild, oldChild);
+    }
+
     internal static byte[] Build(string stageName, AquariumAnchor anchor, string title, string[] names, PlaqueFrame frame = PlaqueFrame.Ornate, byte[]? canvasModel = null)
+    {
+        var packId = "fishies-art-" + ExportKey(stageName);
+        var (plaque, pack) = BuildParts(anchor, title, names, frame, canvasModel, packId);
+        return SerializeStage(stageName, anchor.Territory, 1, new() { ["plaque"] = plaque }, new() { [packId] = pack });
+    }
+
+    private static (object Plaque, object Pack) BuildParts(AquariumAnchor anchor, string title, string[] names,
+        PlaqueFrame frame, byte[]? canvasModel, string pack)
     {
         if (!anchor.IsValid() || anchor.Mount is not { } mount)
             throw new ArgumentException("Save a mounted plaque first.", nameof(anchor));
@@ -84,7 +193,6 @@ internal static class PhysicalPlaque
         var position = center + normal * (.026f - ModelCenterZ * scale.Z)
             - Vector3.UnitY * ModelCenterY * scale.Y;
         var pixels = Draw(title, names, anchor.BrightnessPercent);
-        const string pack = "fishies-plaque-art";
         var resources = new Dictionary<string, object> { [Paint] = Embed(EncodeTex(pixels)) };
         var rotation = new Vector3(0, yaw, 0);
         object plaque = Background("Ornate plaque", Model, position, rotation, scale, pack);
@@ -110,16 +218,20 @@ internal static class PhysicalPlaque
         }
         else if (frame != PlaqueFrame.Ornate) throw new ArgumentOutOfRangeException(nameof(frame));
 
+        return (plaque, new { DisplayName = "Plaque artwork", ModdedResources = resources });
+    }
+
+    private static byte[] SerializeStage(string stageName, uint territory, int version,
+        Dictionary<string, object> objects, Dictionary<string, object> packs)
+    {
         var stage = new
         {
             FormatVersion = 2,
-            Info = new { Name = stageName, AuthorName = "Fish Memories", VersionString = "1",
-                Description = "A physical aquarium plaque exported from Fishies.",
-                IntendedTerritoryType = anchor.Territory },
-            Objects = new Dictionary<string, object> { ["plaque"] = plaque },
-            EmbeddedModpacks = new Dictionary<string, object> { [pack] = new {
-                DisplayName = "Plaque artwork", ModdedResources = resources
-            }}
+            Info = new { Name = stageName, AuthorName = "Fishies",
+                VersionString = version.ToString(CultureInfo.InvariantCulture),
+                Description = "Aquarium plaques exported from Fishies.", IntendedTerritoryType = territory },
+            Objects = objects,
+            EmbeddedModpacks = packs
         };
         return JsonSerializer.SerializeToUtf8Bytes(stage, new JsonSerializerOptions { WriteIndented = true });
     }

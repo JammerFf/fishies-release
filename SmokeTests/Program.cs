@@ -191,6 +191,82 @@ try
             woodMesh.CompressedDataBytes,woodMesh.CompressionScheme).AsSpan().SequenceEqual(canvasOnly),
         "wooden export embeds the inlay geometry and original fish artwork");
 
+    var roomCatalog = new AquariumCatalog(folder);
+    var roomId = roomCatalog.GetOrCreateRoomStageId(physicalAnchor.Territory, physicalAnchor.House, physicalAnchor.Room);
+    Check(roomId == new AquariumCatalog(folder).GetOrCreateRoomStageId(physicalAnchor.Territory, physicalAnchor.House, physicalAnchor.Room) &&
+        roomId != roomCatalog.GetOrCreateRoomStageId(physicalAnchor.Territory, physicalAnchor.House + 1, physicalAnchor.Room) &&
+        roomId != roomCatalog.GetOrCreateRoomStageId(physicalAnchor.Territory, physicalAnchor.House, (short)(physicalAnchor.Room + 1)),
+        "different housing instances get different persistent stage IDs");
+
+    var firstPlaque = new PhysicalPlaque.RoomPlaque(Guid.Empty, physicalAnchor, "Tank One", ["Minnow"], PlaqueFrame.Wooden);
+    var secondPlaque = new PhysicalPlaque.RoomPlaque(Guid.NewGuid(),
+        physicalAnchor with { Mount = new PlaqueMount(8, 8, 7, -1, 0) }, "", ["Loach"], PlaqueFrame.Ornate);
+    try
+    {
+        PhysicalPlaque.ExportRoom(folder, roomId,
+            [firstPlaque, secondPlaque with { Anchor = secondPlaque.Anchor with { House = physicalAnchor.House + 1 } }], canvasOnly, false);
+        throw new Exception("Mixed rooms accepted");
+    }
+    catch (ArgumentException) { }
+    var roomName = PhysicalPlaque.ExportRoom(folder, roomId, [firstPlaque, secondPlaque], canvasOnly, false);
+    var roomPath = Path.Combine(folder, roomName + ".json");
+    var roomJSON = File.ReadAllText(roomPath);
+    using var roomStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(roomJSON));
+    Check(Stagehand.Definitions.StageDefinition.TryParseJSONStream(roomStream, out var roomStage) &&
+        roomStage!.Objects.Count == 2 && roomStage.EmbeddedModpacks.Count == 2 &&
+        roomStage.Info.VersionString == "1" && roomStage.Info.IntendedTerritoryType == physicalAnchor.Territory,
+        "installed Stagehand parses two plaques as one stage");
+    var roomWood = roomStage!.Objects.Values.OfType<Stagehand.Definitions.Objects.GroupDefinition>().Single();
+    var roomOrnate = roomStage.Objects.Values.OfType<Stagehand.Definitions.Objects.BgObjectDefinition>().Single();
+    var roomInlay = (Stagehand.Definitions.Objects.BgObjectDefinition)roomWood.Objects["inlay"];
+    Check(roomInlay.ModpackId != roomOrnate.ModpackId &&
+        ArtFor(roomStage, roomInlay.ModpackId) != ArtFor(roomStage, roomOrnate.ModpackId) &&
+        !roomJSON.Contains("\"House\"") && !roomJSON.Contains("\"Room\"") &&
+        !roomJSON.Contains(secondPlaque.Id.ToString("N"), StringComparison.OrdinalIgnoreCase),
+        "plaques resolve distinct artwork and no raw room or aquarium IDs");
+
+    var editedStage = System.Text.Json.Nodes.JsonNode.Parse(roomJSON)!;
+    var editedGroup = editedStage["Objects"]!.AsObject().Single(o => o.Value?["Type"]?.ToString() == "Group").Value!;
+    editedGroup["Position"]!["Y"] = 4.25f;
+    editedGroup["Scale"]!["X"] = .85f;
+    editedGroup["Objects"]!["inlay"]!["Position"]!["Y"] = .12f;
+    File.WriteAllText(roomPath, editedStage.ToJsonString());
+    Check(PhysicalPlaque.ExportRoom(folder, roomId, [secondPlaque, firstPlaque with { Names = ["Minnow", "Dace"] }], canvasOnly, false)
+        == roomName, "re-export keeps the same room stage even when tank order changes");
+    using var updatedStream = new MemoryStream(File.ReadAllBytes(roomPath));
+    Check(Stagehand.Definitions.StageDefinition.TryParseJSONStream(updatedStream, out var refreshed) &&
+        refreshed!.Info.VersionString == "2" && refreshed.Objects.Count == 2, "Stagehand accepts the refreshed room stage");
+    var refreshedWood = refreshed!.Objects.Values.OfType<Stagehand.Definitions.Objects.GroupDefinition>().Single();
+    var refreshedInlay = (Stagehand.Definitions.Objects.BgObjectDefinition)refreshedWood.Objects["inlay"];
+    Check(Math.Abs(refreshedWood.Position.Y - 4.25f) < .001f && Math.Abs(refreshedWood.Scale.X - .85f) < .001f &&
+        Math.Abs(refreshedInlay.Position.Y - .12f) < .001f &&
+        ArtFor(roomStage, roomInlay.ModpackId) != ArtFor(refreshed, refreshedInlay.ModpackId) &&
+        ArtFor(roomStage, roomOrnate.ModpackId) == ArtFor(refreshed, roomOrnate.ModpackId),
+        "re-export changes that plaque's artwork while keeping Stagehand placement edits");
+
+    PhysicalPlaque.ExportRoom(folder, roomId, [firstPlaque, secondPlaque], canvasOnly, true);
+    var resetJSON = File.ReadAllText(roomPath);
+    using var resetStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(resetJSON));
+    Check(Stagehand.Definitions.StageDefinition.TryParseJSONStream(resetStream, out var reset) &&
+        reset!.Objects.Values.OfType<Stagehand.Definitions.Objects.GroupDefinition>().Single().Position == roomWood.Position,
+        "the optional placement reset uses the saved Fishies mount");
+    var stageWithExtra = System.Text.Json.Nodes.JsonNode.Parse(resetJSON)!;
+    stageWithExtra["Objects"]!["extra"] = stageWithExtra["Objects"]!.AsObject().First().Value!.DeepClone();
+    var extraJSON = stageWithExtra.ToJsonString();
+    File.WriteAllText(roomPath, extraJSON);
+    try
+    {
+        PhysicalPlaque.ExportRoom(folder, roomId, [firstPlaque, secondPlaque], canvasOnly, false);
+        throw new Exception("Unmanaged stage objects were accepted");
+    }
+    catch (InvalidDataException) { }
+    Check(File.ReadAllText(roomPath) == extraJSON && File.Exists(Path.Combine(folder, woodName + ".json")) &&
+        !Directory.EnumerateFiles(folder, "*.tmp").Any(), "custom stage objects and older standalone exports are not overwritten");
+
+    static string ArtFor(Stagehand.Definitions.StageDefinition stage, string id) =>
+        Convert.ToBase64String(((Stagehand.Definitions.ModResources.EmbeddedModResourceDefinition)
+            stage.EmbeddedModpacks[id].ModdedResources[PhysicalPlaque.Paint]).CompressedDataBytes);
+
     var near = new System.Numerics.Vector3(1, 0, 0);
     Check(anchor.VisibleFrom(1, 123, 7, near), "nearby in the exact room");
     Check(!anchor.VisibleFrom(1, 123, 8, near), "other room never displays");
