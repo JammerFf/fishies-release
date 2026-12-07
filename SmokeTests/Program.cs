@@ -208,6 +208,25 @@ try
         throw new Exception("Mixed rooms accepted");
     }
     catch (ArgumentException) { }
+    // Make a 1.1.7-style stage with an editor-adjusted placement.
+    var legacyRoomName = $"Fishies Room - {roomId:N}";
+    var legacyPath = Path.Combine(folder, legacyRoomName + ".json");
+    var legacyStage = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(folder, woodName + ".json")))!;
+    legacyStage["Info"]!["Name"] = legacyRoomName;
+    legacyStage["Info"]!["VersionString"] = "3";
+    var legacyKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes($"{roomId:N}/{firstPlaque.Id:N}")).AsSpan(0, 16));
+    var legacyGroup = legacyStage["Objects"]!["plaque"]!.DeepClone();
+    legacyGroup["Position"]!["Y"] = 4.75f;
+    var legacyInlay = legacyGroup["Objects"]!["inlay"]!;
+    var originalPack = legacyInlay["ModpackId"]!.ToString();
+    var legacyPack = "fishies-art-" + legacyKey;
+    legacyInlay["ModpackId"] = legacyPack;
+    legacyStage["Objects"] = new System.Text.Json.Nodes.JsonObject { ["plaque-" + legacyKey] = legacyGroup };
+    legacyStage["EmbeddedModpacks"] = new System.Text.Json.Nodes.JsonObject
+        { [legacyPack] = legacyStage["EmbeddedModpacks"]![originalPack]!.DeepClone() };
+    var legacyJSON = legacyStage.ToJsonString();
+    File.WriteAllText(legacyPath, legacyJSON);
     var roomName = PhysicalPlaque.ExportRoom(folder, roomId, [firstPlaque, secondPlaque], canvasOnly, false);
     var roomPath = Path.Combine(folder, roomName + ".json");
     var roomJSON = File.ReadAllText(roomPath);
@@ -218,6 +237,13 @@ try
         "installed Stagehand parses two plaques as one stage");
     var roomWood = roomStage!.Objects.Values.OfType<Stagehand.Definitions.Objects.GroupDefinition>().Single();
     var roomOrnate = roomStage.Objects.Values.OfType<Stagehand.Definitions.Objects.BgObjectDefinition>().Single();
+    Check(roomName.Length <= 24 && roomStage.Objects.Keys.All(k => k.Length <= 13) &&
+        roomStage.EmbeddedModpacks.Keys.All(k => k.Length <= 13) &&
+        roomStage.EmbeddedModpacks.Values.Select(v => v.DisplayName).Distinct().Count() == 2,
+        "room export uses compact, unique artwork IDs and labels");
+    Check(roomName != legacyRoomName && Math.Abs(roomWood.Position.Y - 4.75f) < .001f &&
+        File.ReadAllText(legacyPath) == legacyJSON,
+        "legacy stage stays untouched and its saved placement carries to the new export");
     var roomInlay = (Stagehand.Definitions.Objects.BgObjectDefinition)roomWood.Objects["inlay"];
     Check(roomInlay.ModpackId != roomOrnate.ModpackId &&
         ArtFor(roomStage, roomInlay.ModpackId) != ArtFor(roomStage, roomOrnate.ModpackId) &&
@@ -248,7 +274,7 @@ try
     var resetJSON = File.ReadAllText(roomPath);
     using var resetStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(resetJSON));
     Check(Stagehand.Definitions.StageDefinition.TryParseJSONStream(resetStream, out var reset) &&
-        reset!.Objects.Values.OfType<Stagehand.Definitions.Objects.GroupDefinition>().Single().Position == roomWood.Position,
+        reset!.Objects.Values.OfType<Stagehand.Definitions.Objects.GroupDefinition>().Single().Position == group.Position,
         "the optional placement reset uses the saved Fishies mount");
     var stageWithExtra = System.Text.Json.Nodes.JsonNode.Parse(resetJSON)!;
     stageWithExtra["Objects"]!["extra"] = stageWithExtra["Objects"]!.AsObject().First().Value!.DeepClone();
