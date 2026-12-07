@@ -2,7 +2,7 @@
   "Author": "JammerFf",
   "Name": "Fishies",
   "InternalName": "FishMemoriesSharingPreview",
-  "AssemblyVersion": "1.1.9.0",
+  "AssemblyVersion": "1.1.10.0",
   "Description": "Physical plaque export to Stagehand. Open with /fishies. Upload is handled separately by PlayerSync.",
   "Punchline": "Name your fishies!!",
   "IconUrl": "https://raw.githubusercontent.com/JammerFf/fishies-release/main/images/fishies-icon.png",

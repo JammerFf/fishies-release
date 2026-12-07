@@ -229,9 +229,25 @@ internal sealed class PlaqueWindow : Window
                 DrawDependencies();
                 ImGui.EndTabItem();
             }
+            if (ImGui.BeginTabItem("Instructions"))
+            {
+                DrawInstructions();
+                ImGui.EndTabItem();
+            }
             ImGui.EndTabBar();
         }
         ImGui.PopID();
+    }
+
+    private static void DrawInstructions()
+    {
+        ImGui.TextWrapped("1. Add fish to your selected aquarium in Fish memories, then click Save.");
+        ImGui.Spacing();
+        ImGui.TextWrapped("2. Place your plaque in Stagehand plaque, save its position, then click Export room to Stagehand.");
+        ImGui.Spacing();
+        ImGui.TextWrapped("3. Open Stagehand, fine-tune your plaque, and save your changes.");
+        ImGui.Spacing();
+        ImGui.TextWrapped("4. To share, create a stage in PlayerSync's Manage Stages menu and upload your Stagehand stage. Friends can click the three dots next to your name, then Find Stages > Subscribe.");
     }
 
     private void DrawDependencies()
