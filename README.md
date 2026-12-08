@@ -1,12 +1,12 @@
 # Fishies
 
-Fishies is a plugin that lets you create custom text plaque's for your aquariums in your housing room. U can now name your fishies. Originally I made this so I could name my fish after my friends, I'm sure you can find other uses for it aswell though. Requires Stagehand to edit and upload the plaque's to PlayerSync.
+Fishies is a plugin that lets you create custom text plaque's for your aquariums in your housing room. U can now name your fishies!! Originally I made this so I could name my fish after my friends, I'm sure you can find other uses for it aswell though. Requires Stagehand to edit and upload the plaque's to PlayerSync. Plans for a hover feature in the future probably maybe.
 
 ## Install Fishies
 
 **reguires Stagehand** https://stagehandxiv.com/
 
-`https://github.com/universalconquistador/Stagehand/releases/latest/download/repo.json`
+stagehand repository > `https://github.com/universalconquistador/Stagehand/releases/latest/download/repo.json`
 
 1. In Dalamud, open **Settings → Experimental → Custom Plugin Repositories**.
 2. Add `https://raw.githubusercontent.com/JammerFf/fishies-release/main/repo.json`, click **+**, then save.
